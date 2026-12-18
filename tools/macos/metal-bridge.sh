@@ -8465,6 +8465,22 @@ static NTSTATUS memory(void *p)
     return 0;
 }
 
+// Whether the device may use shader atomics on a texture of this format. make_texture and placed gate
+// MTLTextureUsageShaderAtomic on it: 64-bit integer formats need family 9 (M3 or newer).
+static int format_supports_shader_atomic(MTLPixelFormat fmt)
+{
+    switch (fmt) {
+    case MTLPixelFormatR32Uint:
+    case MTLPixelFormatR32Sint:
+        return 1;
+    case MTLPixelFormatRG32Uint:
+    case MTLPixelFormatRG32Sint:
+        return winmac_family(device) >= 1009;
+    default:
+        return 0;
+    }
+}
+
 // 21: the title's alias pool as a placement heap (WINMAC_METAL_ALIAS_SHARE=1, winmac-gpu metal/poolheap.rs). By `op`:
 // 0: the size and alignment a private texture of the description takes in a heap (`size`, `align` out; size 0: not
 //    one a heap can hold);
@@ -8506,7 +8522,25 @@ static NTSTATUS placed(void *p)
         d.arrayLength = a->layers ? a->layers : 1;
         d.mipmapLevelCount = a->levels ? a->levels : 1;
         d.sampleCount = a->samples ? a->samples : 1;
-        d.usage = (MTLTextureUsage)a->usage;
+        // The usage comes from the caller's description, which asks for shader atomics on integer UAVs
+        // (winmac-gpu metal/texture.rs); make them without where the device has no 64-bit texture atomics,
+        // as make_texture does, instead of aborting in the descriptor's validation (#298).
+        MTLTextureUsage u = (MTLTextureUsage)a->usage;
+        const MTLTextureUsage kAtomic = (MTLTextureUsage)0x20;
+        if (u & kAtomic) {
+            int ok_atomic = 0;
+            if (@available(macOS 14.0, *))
+                ok_atomic = d.sampleCount == 1 && format_supports_shader_atomic(d.pixelFormat);
+            if (!ok_atomic) {
+                u &= ~kAtomic;
+                static _Atomic uint32_t placed_atomic_warn = 0;
+                if (atomic_fetch_add(&placed_atomic_warn, 1) < 8)
+                    fprintf(stderr, "winmac_metal: placed rejected ShaderAtomic fmt=%lu type=%lu %lux%lu; made without\n",
+                            (unsigned long)d.pixelFormat, (unsigned long)d.textureType,
+                            (unsigned long)a->width, (unsigned long)a->height);
+            }
+        }
+        d.usage = u;
         d.storageMode = MTLStorageModePrivate;
         d.cpuCacheMode = MTLCPUCacheModeDefaultCache;
         d.hazardTrackingMode = MTLHazardTrackingModeUntracked;
@@ -8529,20 +8563,6 @@ static NTSTATUS placed(void *p)
 // 9: a texture, made resident. `usage` and `storage` are MTLTextureUsage and
 // MTLStorageMode values; `resource_id` is its gpuResourceID for heap entries.
 struct texture_args { u64 type, format, width, height, depth, layers, levels, samples, usage, storage, ok, handle, resource_id; };
-
-static int format_supports_shader_atomic(MTLPixelFormat fmt)
-{
-    switch (fmt) {
-    case MTLPixelFormatR32Uint:
-    case MTLPixelFormatR32Sint:
-        return 1;
-    case MTLPixelFormatRG32Uint:
-    case MTLPixelFormatRG32Sint:
-        return winmac_family(device) >= 1009;
-    default:
-        return 0;
-    }
-}
 
 static NTSTATUS make_texture(void *p)
 {
