@@ -1890,6 +1890,7 @@ fn signature(part: &[u8]) -> Result<Vec<container::SigElement>, ShaderError> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use super::bitcode::Attr;
     use super::lower::LOOP_LIMIT;
     use super::parse_loop_limit;
@@ -1905,6 +1906,7 @@ mod tests {
         }
     }
     use super::container::SigElement;
+    #[cfg(windows)]
     use super::shader::Shader;
     use super::*;
 
@@ -2599,6 +2601,7 @@ mod tests {
     /// [`triangle_mesh`] exporting one 16-bit `TEXCOORD` of four channels,
     /// one per dword's low half: the corner's x and y bits (0 or 1, 0 or 2)
     /// converted to f16 there, then f16 0.5 and 4.0.
+    #[cfg(windows)]
     fn half_output_mesh() -> Result<HostShader, ShaderError> {
         let words = [
             0xD765_0001u32, // v_mbcnt_lo_u32_b32 v1, -1, 0
@@ -2801,6 +2804,7 @@ mod tests {
             TRIANGLE | EDGE_FLAGS,
             TRIANGLE | EDGE_FLAGS | CULL,
         ] {
+            #[cfg_attr(not(windows), allow(unused_variables))]
             let ms = triangle_mesh(prim).unwrap_or_else(|e| panic!("{prim:#x}: {e}"));
             #[cfg(windows)]
             if let Some(v) = validator.as_mut() {
@@ -4358,6 +4362,7 @@ mod tests {
             // (The pixel shader also has inputs without a register.)
             els.iter().filter(|e| e.kind != 3 && e.row.is_some()).map(|e| (e.name.clone(), e.kind, e.row, e.cols)).collect()
         };
+        #[cfg_attr(not(windows), allow(unused_variables))]
         let (hard_ms, hard_ps) = linked(false);
         let (soft_ms, soft_ps) = linked(true);
         // Levels 7 and 8: the three distances the program writes as the
